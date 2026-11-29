@@ -321,6 +321,14 @@ document.addEventListener("input", (e) => {
 
 // ---------- معلومات الموظف: الربط، الصلاحيات، السجل ----------
 function openSheet(html) { $("#sheetContent").innerHTML = html; $("#sheet").hidden = false; }
+// سبب واضح لما نون ما يعطي بيانات (بدل «شغّال» وهو فاضي)
+function noonWhy(t) {
+  if (t.code === "empty_list") return "نون يدخّل المكتب بس ما يعطيه ولا تقرير: غالباً المستخدم في لوحة نون ما عنده صلاحية التقارير/الطلبات";
+  if (t.code === "redirected" || t.code === "not_json") return "نون رجّع صفحة بدل بيانات: الجلسة أو الصلاحية مرفوضة";
+  if (t.code === "login_failed") return "نون رفض الدخول بالمفتاح (يمكن انحذف أو انتهى)";
+  if (t.code === "no_key") return "ما فيه مفتاح نون";
+  return "نون ما رد صح (" + (t.status || t.code || "؟") + ")";
+}
 function closeSheet() { $("#sheet").hidden = true; }
 async function openInfo(key) {
   const t = S.team.find((x) => x.key === key);
@@ -395,12 +403,12 @@ document.addEventListener("click", async (e) => {
       const f = $("#noonFile").files[0], skus = $("#noonSkus").value.trim();
       if (f) {
         const r = await api("/api/noon-key", { text: await f.text() });
-        toast(!r.ok ? "الملف مو ملف مفتاح نون" : r.test.ok ? "انربط نون ✅ والاتصال شغّال" : "انحفظ المفتاح، بس نون رفض الدخول (" + (r.test.status || r.test.code) + ")");
+        toast(!r.ok ? "الملف مو ملف مفتاح نون" : r.test.ok ? `انربط نون ✅ (${r.test.exports.length} نوع تقرير متاح)` : "انحفظ المفتاح، بس " + noonWhy(r.test));
       }
       if (skus) { const r = await api("/api/noon-skus", { skus }); toast(`انحفظت ${r.n} منتج للمراقبة`); }
       load();
     } else if (el.id === "testNoon") {
-      const r = await api("/api/noon-test", {}); toast(r.ok ? "الاتصال بنون شغّال ✅" : "نون ما رد صح (" + (r.status || r.code) + ")");
+      const r = await api("/api/noon-test", {}); toast(r.ok ? `نون شغّال ✅ (${r.exports.length} نوع تقرير متاح)` : noonWhy(r), 6000);
     } else if (el.id === "tgSetup") {
       const r = await api("/api/tg-setup", {});
       toast(r.ok ? "انربط تيليقرام ✅ شيك على البوت" : r.code === "send_message_first" ? "أرسل رسالة للبوت أول وبعدها اضغط" : "ما انربط، جرّب مرة ثانية"); if (r.ok) load();

@@ -66,14 +66,23 @@ export async function noonCall(env, method, path, body) {
   const f = env.fetch || fetch;
   let s = await getSetting(env, "noon_session");
   if (!s || now() - s.at > 25 * 864e5) { const l = await noonLogin(env); if (!l.ok) return { ok: false, status: 0, ...l }; s = { cookie: l.cookie }; }
-  const go = (cookie) => f(NOON_BASE + path, { method, headers: { Accept: "application/json", "User-Agent": UA, Cookie: cookie, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
-  let res;
+  // redirect: manual عشان لو الجلسة انتهت ونون حوّلنا لصفحة دخول ما نحسبها «نجحت» (كان يرجع 200 بدون بيانات)
+  const go = async (cookie) => {
+    const res = await f(NOON_BASE + path, { method, redirect: "manual", headers: { Accept: "application/json", "User-Agent": UA, Cookie: cookie, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    const text = await res.text().catch(() => "");
+    let data = null, json = false; try { data = text ? JSON.parse(text) : null; json = !!text; } catch {}
+    return { res, text, data, json };
+  };
+  const bad = (r) => r.res.status === 401 || r.res.status === 403 || (r.res.status >= 300 && r.res.status < 400) || (r.res.ok && !r.json && r.text.length > 0);
+  let r;
   try {
-    res = await go(s.cookie);
-    if (res.status === 401 || res.status === 403) { const l = await noonLogin(env); if (!l.ok) return { ok: false, status: res.status, ...l }; res = await go(l.cookie); }
+    r = await go(s.cookie);
+    if (bad(r)) { const l = await noonLogin(env); if (!l.ok) return { ok: false, status: r.res.status, ...l }; r = await go(l.cookie); }
   } catch { return { ok: false, status: 0, code: "network" }; }
-  const data = await res.json().catch(() => null);
-  return { ok: res.ok, status: res.status, data };
+  const status = r.res.status;
+  if (status >= 300 && status < 400) return { ok: false, status, code: "redirected", detail: "نون حوّل الطلب (غالباً لصفحة دخول): الجلسة أو الصلاحية مرفوضة" };
+  if (r.res.ok && !r.json && r.text.length > 0) return { ok: false, status, code: "not_json", type: r.res.headers.get("Content-Type") || null, detail: r.text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200) };
+  return { ok: r.res.ok, status, data: r.data, ...(r.res.ok ? {} : { code: "noon_error", detail: (r.text || "").replace(/\s+/g, " ").slice(0, 300) }) };
 }
 
 // مسارات القراءة المسموحة للموظفين (كتابة الأسعار والمخزون تمر بالموافقة، وما هي هنا)

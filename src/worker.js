@@ -317,11 +317,11 @@ async function ownerApi(request, env, path, url) {
     await env.DB.prepare("DELETE FROM settings WHERE k = 'noon_session'").run();
     await log(env, "noon", "key_saved", { by: "المالك" });
     const t = await noonCall(env, "GET", "/impex/v1/export/category/list");
-    return json(200, { ok: true, test: { ok: t.ok, status: t.status, code: t.code || null, exports: (t.data?.export_categories || []).map((c) => c.export_category_code) } });
+    return json(200, { ok: true, test: noonTestOut(t) });
   }
   if (path === "/api/noon-test") {
-    const t = await noonCall(env, "GET", "/impex/v1/export/category/list");
-    return json(200, { ok: t.ok, status: t.status, code: t.code || null, exports: (t.data?.export_categories || []).map((c) => c.export_category_code) });
+    const t = noonTestOut(await noonCall(env, "GET", "/impex/v1/export/category/list"));
+    return json(200, t);
   }
   if (path === "/api/noon-skus") {
     const skus = [...new Set(String(body.skus || "").split(/[\s,،]+/).map((x) => x.trim()).filter((x) => /^[\w.\-/]{1,120}$/.test(x)))].slice(0, 150);
@@ -367,6 +367,13 @@ async function ownerApi(request, env, path, url) {
   return json(404, { ok: false, code: "not_found" });
 }
 
+// نتيجة تجربة نون: «شغّال» بس لو رجعت قائمة تقارير فعلاً (قبل كان يقول 200 والقائمة فاضية)
+function noonTestOut(t) {
+  const exports = (t.data?.export_categories || t.data?.categories || []).map((c) => c.export_category_code || c.code).filter(Boolean);
+  const ok = t.ok && exports.length > 0;
+  return { ok, status: t.status, code: ok ? null : t.code || (t.ok ? "empty_list" : null), detail: t.detail || null, keys: t.ok && !exports.length && t.data && typeof t.data === "object" ? Object.keys(t.data).slice(0, 10) : undefined, exports };
+}
+
 // ---------- تقرير الصباح بدون ذكاء اصطناعي ----------
 async function snapshotDay(env, day) {
   if (await getSetting(env, "snap:" + day)) return;
@@ -378,7 +385,7 @@ export async function morningReport(env, yday) {
   const snap = await getSetting(env, "snap:" + yday);
   const cash = await storeCall(env, "/admin/cash");
   const late = await storeCall(env, "/admin/alerts");
-  const open = (await env.DB.prepare("SELECT level, title FROM alerts WHERE open = 1 ORDER BY CASE level WHEN 'urgent' THEN 0 ELSE 1 END LIMIT 5").all()).results || [];
+  const open = (await env.DB.prepare("SELECT level, title FROM alerts WHERE open = 1 AND level != 'info' ORDER BY CASE level WHEN 'urgent' THEN 0 ELSE 1 END LIMIT 5").all()).results || [];
   const L = [];
   if (snap) {
     const d = snap.today, w = snap.lastWeek || {};
@@ -602,15 +609,15 @@ async function agentApi(request, env, path, url) {
     const method = body.method === "POST" ? "POST" : "GET", p = String(body.path || "");
     if (!noonReadAllowed(method, p)) return json(400, { ok: false, code: "read_only_paths" });
     const r = await noonCall(env, method, p, method === "POST" ? body.body || {} : undefined);
-    await log(env, emp, "read_noon", { path: p.slice(0, 80), ok: r.ok });
-    return json(r.ok ? 200 : 502, { ok: r.ok, status: r.status, code: r.code || null, data: r.data });
+    await log(env, emp, "read_noon", { path: p.slice(0, 80), ok: r.ok, status: r.status, code: r.code || null });
+    return json(r.ok ? 200 : 502, { ok: r.ok, status: r.status, code: r.code || null, detail: r.detail || null, data: r.data });
   }
   // تقارير نون (مثل المبيعات): المكتب يطلب التقرير وينزّله بنفسه ويرجّع محتواه
   if (path === "/agent/noon-export") {
     if (!["noon", "manager", "morning"].includes(emp)) return json(403, { ok: false, code: "not_allowed" });
     if (body.export_code) {
       const st = await noonCall(env, "POST", "/impex/v1/export/status", { export_code: clip(body.export_code, 200) });
-      if (!st.ok) return json(502, { ok: false, status: st.status, code: st.code || null, data: st.data });
+      if (!st.ok) return json(502, { ok: false, status: st.status, code: st.code || null, detail: st.detail || null, data: st.data });
       const url2 = st.data?.download_url;
       if (!url2 || !/^https:\/\//.test(url2)) return json(200, { ok: true, ready: false, status: st.data?.export_status });
       const dl = await (env.fetch || fetch)(url2).catch(() => null);
@@ -624,8 +631,10 @@ async function agentApi(request, env, path, url) {
     }
     if (!body.export_category_code) return json(400, { ok: false, code: "need_export_category_code_or_export_code" });
     const cr = await noonCall(env, "POST", "/impex/v1/export/create", { export_category_code: clip(body.export_category_code, 100), params: body.params && typeof body.params === "object" ? body.params : {} });
-    await log(env, emp, "noon_export_requested", { cat: clip(body.export_category_code, 100), ok: cr.ok });
-    return json(cr.ok ? 200 : 502, { ok: cr.ok, status: cr.status, data: cr.data });
+    const code = cr.data?.export_code || cr.data?.code || null;
+    const ok = cr.ok && !!code;
+    await log(env, emp, "noon_export_requested", { cat: clip(body.export_category_code, 100), ok, status: cr.status, code: cr.code || (cr.ok && !code ? "no_export_code" : null) });
+    return json(ok ? 200 : 502, { ok, status: cr.status, code: ok ? null : cr.code || "no_export_code", detail: cr.detail || null, export_code: code, data: cr.data });
   }
   if (path === "/agent/noon-skus") { // مسؤول نون يحدد المنتجات اللي تنراقب (إعداد مكتب = بسيط)
     if (emp !== "noon") return json(403, { ok: false, code: "noon_only" });

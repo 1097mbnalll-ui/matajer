@@ -148,3 +148,33 @@ test("الأرقام الحية: نون من آخر فحص (بدون جلسة)",
   assert.equal(l.body.noon.total, 42); assert.equal(l.body.noon.products, 2); assert.equal(l.body.noon.items[0].title, "سكر");
   assert.equal(env.fired.length, 0);
 });
+
+test("نون يحوّل لصفحة دخول أو يرجع قائمة فاضية: المكتب يعيد الدخول ويقول السبب بدل «شغّال»", async () => {
+  const env = makeEnv();
+  const base = env.fetch; let mode = "redirect";
+  env.fetch = async (u, init = {}) => {
+    u = String(u);
+    if (u.endsWith("/impex/v1/export/category/list")) {
+      env.noon.calls.push({ p: "list" });
+      if (mode === "redirect") return new Response("", { status: 302, headers: { Location: "https://login.noon.partners/" } });
+      if (mode === "html") return new Response("<html><body>Sign in</body></html>", { headers: { "Content-Type": "text/html" } });
+      return Response.json({ export_categories: [] });
+    }
+    if (u.endsWith("/impex/v1/export/create")) return Response.json({});
+    return base(u, init);
+  };
+  const c = await login(env);
+  await call(env, "/api/noon-key", { cookie: c, body: { text: keyFile() } });
+  const logins0 = env.noon.logins;
+  let t = (await call(env, "/api/noon-test", { cookie: c, body: {} })).body;
+  assert.equal(t.ok, false); assert.equal(t.code, "redirected"); assert.ok(env.noon.logins > logins0, "يعيد الدخول مرة");
+  mode = "html"; t = (await call(env, "/api/noon-test", { cookie: c, body: {} })).body;
+  assert.equal(t.ok, false); assert.equal(t.code, "not_json"); assert.match(t.detail, /Sign in/);
+  mode = "empty"; t = (await call(env, "/api/noon-test", { cookie: c, body: {} })).body;
+  assert.equal(t.ok, false); assert.equal(t.code, "empty_list");
+  // طلب تقرير بدون رمز تقرير = فشل واضح، مو «ok»
+  await call(env, "/api/task", { cookie: c, body: { emp: "noon", text: "مبيعات اليوم" } });
+  const tok = env.fired.at(-1).body.text.match(/[a-f0-9]{48}/)[0];
+  const cr = await call(env, "/agent/noon-export", { body: { emp: "noon", export_category_code: "noon_noonoms_ordersexport", params: {} }, agent: tok });
+  assert.equal(cr.status, 502); assert.equal(cr.body.code, "no_export_code");
+});
