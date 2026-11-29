@@ -92,6 +92,7 @@ export const NOON_READ = [
   { method: "POST", re: /^\/stock\/v1\/stock-list$/ },
   { method: "GET", re: /^\/impex\/v1\/export\/category\/list$/ },
   { method: "POST", re: /^\/impex\/v1\/export\/status$/ },
+  { method: "GET", re: /^\/identity\/v1\/whoami$/ },
   { method: "GET", re: /^\/warehouse-platform\/v1\/warehouses(\?.*)?$/ },
 ];
 export const noonReadAllowed = (method, path) => NOON_READ.some((r) => r.method === method && r.re.test(path));

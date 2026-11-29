@@ -321,6 +321,9 @@ async function ownerApi(request, env, path, url) {
   }
   if (path === "/api/noon-test") {
     const t = noonTestOut(await noonCall(env, "GET", "/impex/v1/export/category/list"));
+    // مين الحساب اللي داخل فيه المكتب (اسم المستخدم + الرمز user_code) عشان المالك يطابقه مع لوحة نون
+    const w = await noonCall(env, "GET", "/identity/v1/whoami");
+    if (w.ok && w.data) t.who = { username: w.data.username || null, user_code: w.data.user_code || null };
     return json(200, t);
   }
   if (path === "/api/noon-skus") {

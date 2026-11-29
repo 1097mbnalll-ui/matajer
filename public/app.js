@@ -408,7 +408,8 @@ document.addEventListener("click", async (e) => {
       if (skus) { const r = await api("/api/noon-skus", { skus }); toast(`انحفظت ${r.n} منتج للمراقبة`); }
       load();
     } else if (el.id === "testNoon") {
-      const r = await api("/api/noon-test", {}); toast(r.ok ? `نون شغّال ✅ (${r.exports.length} نوع تقرير متاح)` : noonWhy(r), 6000);
+      const r = await api("/api/noon-test", {}); const who = r.who ? ` · الحساب: ${r.who.username} (${r.who.user_code})` : "";
+      toast((r.ok ? `نون شغّال ✅ (${r.exports.length} نوع تقرير متاح)` : noonWhy(r)) + who);
     } else if (el.id === "tgSetup") {
       const r = await api("/api/tg-setup", {});
       toast(r.ok ? "انربط تيليقرام ✅ شيك على البوت" : r.code === "send_message_first" ? "أرسل رسالة للبوت أول وبعدها اضغط" : "ما انربط، جرّب مرة ثانية"); if (r.ok) load();
